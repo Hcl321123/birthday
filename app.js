@@ -375,9 +375,21 @@
       entries.push(['full_' + key, src]);
     });
 
+    let done = 0;
+    const total = entries.length;
+    const bar = document.getElementById('loading-bar');
+    const count = document.getElementById('loading-count');
+    const tick = () => {
+      done++;
+      if (bar) bar.style.width = Math.round(done / total * 100) + '%';
+      if (count) count.textContent = done + ' / ' + total;
+    };
+
     await Promise.all(entries.map(async ([key, src]) => {
       const isFull = fullKeys.has(key);
-      const img = await loadImage(src, isFull ? 6500 : 15000);
+      // 关键图（底图/角色/卡片方图）超时 30 秒，尽量等到加载完再进入；
+      // 大图超时 6.5 秒，超时回退方图。加载期间显示进度，避免像黑屏卡死。
+      const img = await loadImage(src, isFull ? 6500 : 30000);
       if (img) {
         images[key] = img;
       } else if (isFull) {
@@ -388,6 +400,7 @@
       } else {
         console.warn('关键图片加载失败:', src);
       }
+      tick();
     }));
   }
 
