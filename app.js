@@ -11,21 +11,21 @@
   const ASSET_FILES = {
     room: 'assets/room_512.png',
     girlAtlas: 'assets/girl_atlas.png',
-    cat: 'assets/memory_cat.jpg',
-    cake: 'assets/memory_cake.jpg',
-    bunny: 'assets/memory_bunny.jpg',
-    desk: 'assets/memory_desk.jpg',
-    vinyl: 'assets/memory_vinyl.jpg',
-    window: 'assets/memory_window.jpg'
+    cat: 'assets/memory_cat.webp',
+    cake: 'assets/memory_cake.webp',
+    bunny: 'assets/memory_bunny.webp',
+    desk: 'assets/memory_desk.webp',
+    vinyl: 'assets/memory_vinyl.webp',
+    window: 'assets/memory_window.webp'
   };
   // 点开回忆卡显示完整原图（卡片本身用居中裁切的方图）
   const MEMORY_FULL = {
-    cat: 'assets/memory_cat_full.jpg',
-    cake: 'assets/memory_cake_full.jpg',
-    bunny: 'assets/memory_bunny_full.jpg',
-    desk: 'assets/memory_desk_full.jpg',
-    vinyl: 'assets/memory_vinyl_full.jpg',
-    window: 'assets/memory_window_full.jpg'
+    cat: 'assets/memory_cat_full.webp',
+    cake: 'assets/memory_cake_full.webp',
+    bunny: 'assets/memory_bunny_full.webp',
+    desk: 'assets/memory_desk_full.webp',
+    vinyl: 'assets/memory_vinyl_full.webp',
+    window: 'assets/memory_window_full.webp'
   };
 
   // 默认曲目：与 assets/99-TizzyT.mp3 配套的内嵌歌词（可在运行时替换）
