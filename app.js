@@ -350,13 +350,11 @@
   }
 
   async function preload() {
-    const entries = Object.entries(ASSET_FILES);
-    // 回忆卡完整原图一并预加载，点开即可显示，无需等待
-    Object.entries(MEMORY_FULL).forEach(([key, src]) => {
-      entries.push(['full_' + key, src]);
-    });
-    await Promise.all(entries.map(async ([key, src]) => {
-      images[key] = await loadImage(src);
+    // 首屏只等 canvas 真正需要的两张图：底图与角色图集。
+    // 其余回忆卡图片交给浏览器 <img> 按需加载（打开相册才请求），
+    // 避免慢网络下等齐 12 张大图才绘制首帧导致长时间空白。
+    await Promise.all(['room', 'girlAtlas'].map(async (key) => {
+      images[key] = await loadImage(ASSET_FILES[key]);
     }));
   }
 
@@ -1529,8 +1527,8 @@
 
     const items = MEMORIES.map((m) => ({
       key: m.key,
-      url: images[m.key].src,
-      fullUrl: images['full_' + m.key] ? images['full_' + m.key].src : images[m.key].src,
+      url: ASSET_FILES[m.key],
+      fullUrl: MEMORY_FULL[m.key] || ASSET_FILES[m.key],
       title: m.title,
       note: m.note
     }));
@@ -1706,7 +1704,8 @@
       else if (h === 'info') { updateInfo(); showOverlay('info'); }
       else if (h === 'letter') showOverlay('letter');
       else if (h === 'lightbox') openLightbox({
-        url: images.cake.src, title: '第一块蛋糕', note: '草莓味的，奶油比想象中轻。'
+        url: ASSET_FILES.cake, fullUrl: MEMORY_FULL.cake,
+        title: MEMORIES[1].title, note: MEMORIES[1].note
       });
       else if (h === 'ending') {
         state.phase = 'ending';
