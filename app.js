@@ -243,11 +243,21 @@
      ============================================================ */
   const $ = (sel) => document.querySelector(sel);
 
-  function loadImage(src) {
-    return new Promise((resolve, reject) => {
+  // 带超时的图片加载。超时/失败时返回 null，由调用方决定降级方案，
+  // 避免单张图卡住导致整个房间打不开。
+  function loadImage(src, timeoutMs = 10000) {
+    return new Promise((resolve) => {
       const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = () => reject(new Error('图片加载失败: ' + src));
+      let done = false;
+      const finish = (result) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve(result);
+      };
+      const timer = setTimeout(() => finish(null), timeoutMs);
+      img.onload = () => finish(img);
+      img.onerror = () => finish(null);
       img.src = src;
     });
   }
@@ -355,14 +365,29 @@
   }
 
   async function preload() {
-    // 传齐所有图片再显示：canvas 必需的底图/角色图集 + 6 张回忆卡方图 + 6 张完整原图。
-    // 新图已压缩到很小（单张 54–186KB），全部加载完再绘制首帧。
+    // 传齐图片再显示，但任何一张失败/超时都不阻断房间点亮：
+    // - 关键图（底图/角色/回忆卡方图）：较长超时，失败则记录警告
+    // - 大图（点开看原图用）：短超时，失败时回退到对应方图
+    // 这样慢网络下顶多是某张大图点开显示方图，而不是整页卡死。
+    const fullKeys = new Set(Object.keys(MEMORY_FULL).map((k) => 'full_' + k));
     const entries = Object.entries(ASSET_FILES);
     Object.entries(MEMORY_FULL).forEach(([key, src]) => {
       entries.push(['full_' + key, src]);
     });
+
     await Promise.all(entries.map(async ([key, src]) => {
-      images[key] = await loadImage(src);
+      const isFull = fullKeys.has(key);
+      const img = await loadImage(src, isFull ? 6500 : 15000);
+      if (img) {
+        images[key] = img;
+      } else if (isFull) {
+        // 大图加载失败：回退到同名方图（一定是同张图的裁切版）
+        const baseKey = key.slice(5); // 去掉 'full_'
+        images[key] = images[baseKey] || null;
+        console.warn('大图加载超时，已回退方图:', src);
+      } else {
+        console.warn('关键图片加载失败:', src);
+      }
     }));
   }
 
@@ -1576,8 +1601,11 @@
 
     const items = MEMORIES.map((m) => ({
       key: m.key,
-      url: images[m.key].src,
-      fullUrl: images['full_' + m.key] ? images['full_' + m.key].src : images[m.key].src,
+      // 用路径字符串兜底：即使预加载因超时失败，浏览器仍可按路径加载卡片图
+      url: images[m.key] ? images[m.key].src : ASSET_FILES[m.key],
+      fullUrl: images['full_' + m.key]
+        ? images['full_' + m.key].src
+        : (images[m.key] ? images[m.key].src : ASSET_FILES[m.key]),
       title: m.title,
       note: m.note
     }));
