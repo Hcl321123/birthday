@@ -226,10 +226,15 @@
      ============================================================ */
   const dom = {};
   let scene, sctx, screen, screenCtx, vignette;
+  // 预渲染的光斑贴图：串灯每帧的光晕不再逐个创建径向渐变，
+  // 改为复用这两张贴图 + drawImage + globalAlpha，大幅降低手机端 GPU/CPU 开销。
+  let bulbOuterSprite = null, bulbCoreSprite = null;
+  // 固定光晕贴图（地灯/台灯/霓虹/蜡烛），避免每帧创建径向渐变
+  const glowSprites = {};
   let images = {};
   let bulbs = [];
   let scale = 3, K = 3, cssW = 1152, cssH = 720, dpr = 1;
-  let lastTs = 0, timeSec = 0;
+  let lastTs = 0, timeSec = 0, rafId = 0;
   let frames = 0, fpsAt = 0;
   let resizeTimer = 0;
 
@@ -302,7 +307,7 @@
       state.useMp3 = false;
     }
 
-    requestAnimationFrame(loop);
+    rafId = requestAnimationFrame(loop);
 
     setTimeout(() => $('#loading').classList.add('done'), 420);
     setTimeout(() => {
@@ -371,6 +376,60 @@
     screen = dom.screen;
     screenCtx = screen.getContext('2d', { alpha: false });
     screenCtx.imageSmoothingEnabled = false;
+
+    buildBulbSprites();
+  }
+
+  // 预渲染串灯光斑。渐变只在这里创建一次，运行期每帧只做 drawImage。
+  // 贴图 alpha 用相对比例，实际亮度由 drawStringLights 里的 globalAlpha 控制。
+  function buildBulbSprites() {
+    const make = (size, stops) => {
+      const c = document.createElement('canvas');
+      c.width = c.height = size;
+      const g = c.getContext('2d');
+      const r = size / 2;
+      const grad = g.createRadialGradient(r, r, 0, r, r, r);
+      stops.forEach(([pos, color]) => grad.addColorStop(pos, color));
+      g.fillStyle = grad;
+      g.fillRect(0, 0, size, size);
+      return c;
+    };
+    // 外层暖光池：中心→0.5→边缘的比例与原实现一致（1 : 0.42 : 0）
+    bulbOuterSprite = make(40, [
+      [0, 'rgba(255,206,130,1)'],
+      [0.5, 'rgba(255,178,96,0.42)'],
+      [1, 'rgba(255,150,74,0)']
+    ]);
+    // 内核亮光：比例 1 : 0.6 : 0
+    bulbCoreSprite = make(16, [
+      [0, 'rgba(255,238,190,1)'],
+      [0.55, 'rgba(255,204,122,0.6)'],
+      [1, 'rgba(255,170,90,0)']
+    ]);
+
+    // 固定光晕：贴图 alpha 为相对基准，实际亮度用 globalAlpha 缩放。
+    // 地灯池暖光（3 种色）与霓虹粉、蜡烛橙、台灯暖。
+    glowSprites.floorWarm = make(128, [
+      [0, 'rgba(255,189,112,1)'], [0.5, 'rgba(255,180,105,0.4)'], [1, 'rgba(255,170,100,0)']
+    ]);
+    glowSprites.floorWarm2 = make(64, [
+      [0, 'rgba(255,196,120,1)'], [0.5, 'rgba(255,190,110,0.4)'], [1, 'rgba(255,180,100,0)']
+    ]);
+    glowSprites.floorWarm3 = make(96, [
+      [0, 'rgba(255,170,120,1)'], [0.5, 'rgba(255,160,110,0.4)'], [1, 'rgba(255,150,100,0)']
+    ]);
+    glowSprites.floorPink = make(32, [
+      [0, 'rgba(255,130,190,1)'], [0.5, 'rgba(255,120,180,0.4)'], [1, 'rgba(255,110,170,0)']
+    ]);
+    glowSprites.lamp = make(96, [
+      [0, 'rgba(255,213,139,1)'], [0.5, 'rgba(255,190,110,0.385)'], [1, 'rgba(255,170,80,0)']
+    ]);
+    glowSprites.neon = make(48, [
+      [0, 'rgba(255,126,188,1)'], [0.5, 'rgba(255,110,180,0.35)'], [1, 'rgba(255,90,170,0)']
+    ]);
+    glowSprites.candle = make(20, [
+      [0, 'rgba(255,196,92,1)'], [0.5, 'rgba(255,150,70,0.35)'], [1, 'rgba(255,120,60,0)']
+    ]);
   }
 
   /* ============================================================
@@ -394,7 +453,9 @@
     dom.stage.style.height = cssH + 'px';
     dom.stage.style.setProperty('--s', String(s));
 
-    K = clamp(Math.round(s * dpr), 1, 8);
+    // K 上限 3：手机屏幕像素密度下整数最近邻放大到 3 倍已足够，
+    // 再高只增加放大带宽而不提升肉眼清晰度。
+    K = clamp(Math.round(s * dpr), 1, 3);
     screen.width = W * K;
     screen.height = H * K;
     screenCtx.imageSmoothingEnabled = false;
@@ -425,7 +486,17 @@
       fpsAt = ts;
       updateFps();
     }
-    requestAnimationFrame(loop);
+    rafId = requestAnimationFrame(loop);
+  }
+
+  // 页面不可见时彻底停掉渲染循环，省电省 CPU；回到前台再恢复。
+  function pauseRenderLoop() {
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+  }
+  function resumeRenderLoop() {
+    if (rafId) return;
+    lastTs = 0;              // 避免切回时 dt 突跳导致动画闪一下
+    rafId = requestAnimationFrame(loop);
   }
 
   /* ============================================================
@@ -521,23 +592,20 @@
     const flicker = 0.92 + Math.sin(t * 2.3) * 0.04 + Math.sin(t * 7.1) * 0.02;
     sctx.save();
     sctx.globalCompositeOperation = 'lighter';
-    ellipseGlow(152, 215, 52, 19, 'rgba(255,189,112,' + (0.105 * flicker).toFixed(3) + ')');
-    ellipseGlow(147, 160, 29, 24, 'rgba(255,196,120,0.045)');
-    ellipseGlow(440, 235, 43, 15, 'rgba(255,170,120,0.045)');
-    ellipseGlow(365, 107, 13, 13, 'rgba(255,130,190,0.075)');
+    // 用预渲染贴图画椭圆光池，alpha 对应原来的中心亮度
+    drawGlowSprite(glowSprites.floorWarm, 152, 215, 52, 19, 0.105 * flicker);
+    drawGlowSprite(glowSprites.floorWarm2, 147, 160, 29, 24, 0.045);
+    drawGlowSprite(glowSprites.floorWarm3, 440, 235, 43, 15, 0.045);
+    drawGlowSprite(glowSprites.floorPink, 365, 107, 13, 13, 0.075);
     sctx.restore();
   }
 
-  function ellipseGlow(x, y, rx, ry, color) {
-    sctx.save();
-    sctx.translate(x, y);
-    sctx.scale(1, ry / rx);
-    const g = sctx.createRadialGradient(0, 0, 0, 0, 0, rx);
-    g.addColorStop(0, color);
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    sctx.fillStyle = g;
-    sctx.fillRect(-rx, -rx, rx * 2, rx * 2);
-    sctx.restore();
+  // 把圆形贴图绘制成椭圆光斑，globalAlpha 控制亮度
+  function drawGlowSprite(sprite, x, y, rx, ry, alpha) {
+    if (!sprite) return;
+    sctx.globalAlpha = alpha;
+    sctx.drawImage(sprite, x - rx, y - ry, rx * 2, ry * 2);
+    sctx.globalAlpha = 1;
   }
 
   /* ============================================================
@@ -823,25 +891,18 @@
       const dim = blink > 0.86 ? 0.35 : 1;          // 偶尔闪暗一下
       const glow = (0.45 + flick * 0.55) * globalTwinkle * dim;
 
-      // 外层大面积暖光池：半径从 ~5px 提到 ~16px，真正影响墙面/地板
+      // 外层大面积暖光池：复用预渲染贴图，仅用 globalAlpha 调亮度
       const rOuter = 15 + flick * 4;
-      const gOuter = sctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, rOuter);
       const aOuter = (0.055 + glow * 0.075) * factor * (0.85 + state.lightBoost * 0.2);
-      gOuter.addColorStop(0, 'rgba(255,206,130,' + aOuter.toFixed(3) + ')');
-      gOuter.addColorStop(0.5, 'rgba(255,178,96,' + (aOuter * 0.42).toFixed(3) + ')');
-      gOuter.addColorStop(1, 'rgba(255,150,74,0)');
-      sctx.fillStyle = gOuter;
-      sctx.fillRect(b.x - rOuter, b.y - rOuter, rOuter * 2, rOuter * 2);
+      sctx.globalAlpha = aOuter;
+      sctx.drawImage(bulbOuterSprite, b.x - rOuter, b.y - rOuter, rOuter * 2, rOuter * 2);
 
-      // 内层灯珠核心光
+      // 内层灯珠核心光：同样复用贴图
       const rCore = 5 + flick * 2;
-      const gCore = sctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, rCore);
       const aCore = (0.16 + glow * 0.22) * factor;
-      gCore.addColorStop(0, 'rgba(255,238,190,' + aCore.toFixed(3) + ')');
-      gCore.addColorStop(0.55, 'rgba(255,204,122,' + (aCore * 0.6).toFixed(3) + ')');
-      gCore.addColorStop(1, 'rgba(255,170,90,0)');
-      sctx.fillStyle = gCore;
-      sctx.fillRect(b.x - rCore, b.y - rCore, rCore * 2, rCore * 2);
+      sctx.globalAlpha = aCore;
+      sctx.drawImage(bulbCoreSprite, b.x - rCore, b.y - rCore, rCore * 2, rCore * 2);
+      sctx.globalAlpha = 1;
 
       // 亮芯：始终有 1px 高光，闪烁时更亮
       if (state.lightsOn) {
@@ -856,12 +917,7 @@
     const f = 0.94 + Math.sin(t * 1.7) * 0.035 + Math.sin(t * 5.3) * 0.02;
     sctx.save();
     sctx.globalCompositeOperation = 'lighter';
-    const g = sctx.createRadialGradient(151, 164, 0, 151, 164, 41);
-    g.addColorStop(0, 'rgba(255,213,139,' + (0.13 * f).toFixed(3) + ')');
-    g.addColorStop(0.5, 'rgba(255,190,110,' + (0.05 * f).toFixed(3) + ')');
-    g.addColorStop(1, 'rgba(255,170,80,0)');
-    sctx.fillStyle = g;
-    sctx.fillRect(109, 123, 83, 83);
+    drawGlowSprite(glowSprites.lamp, 151, 164, 41, 41, 0.13 * f);
     sctx.restore();
   }
 
@@ -869,12 +925,7 @@
     const pulse = 0.72 + Math.sin(t * 2.1) * 0.12 + Math.sin(t * 9.7) * 0.03;
     sctx.save();
     sctx.globalCompositeOperation = 'lighter';
-    const g = sctx.createRadialGradient(365, 105, 0, 365, 105, 21);
-    g.addColorStop(0, 'rgba(255,126,188,' + (0.10 * pulse).toFixed(3) + ')');
-    g.addColorStop(0.5, 'rgba(255,110,180,' + (0.035 * pulse).toFixed(3) + ')');
-    g.addColorStop(1, 'rgba(255,90,170,0)');
-    sctx.fillStyle = g;
-    sctx.fillRect(344, 84, 43, 43);
+    drawGlowSprite(glowSprites.neon, 365, 105, 21, 21, 0.10 * pulse);
     sctx.restore();
   }
 
@@ -917,12 +968,7 @@
 
       sctx.save();
       sctx.globalCompositeOperation = 'lighter';
-      const g = sctx.createRadialGradient(x, y - 2, 0, x, y - 2, 8);
-      g.addColorStop(0, 'rgba(255,196,92,' + (0.11 + flick * 0.05).toFixed(3) + ')');
-      g.addColorStop(0.5, 'rgba(255,150,70,0.045)');
-      g.addColorStop(1, 'rgba(255,120,60,0)');
-      sctx.fillStyle = g;
-      sctx.fillRect(x - 8, y - 10, 16, 16);
+      drawGlowSprite(glowSprites.candle, x, y - 2, 8, 8, 0.11 + flick * 0.05);
       sctx.restore();
 
       sctx.fillStyle = '#ffb347';
@@ -1694,6 +1740,37 @@
     const unlock = () => { ensureAudio(); };
     window.addEventListener('pointerdown', unlock, { once: true });
     window.addEventListener('keydown', unlock, { once: true });
+
+    // 手机切到后台/锁屏再回来：浏览器会挂起音频与 AudioContext，
+    // 这里在回到前台时恢复之前正在播放的音乐，避免长时间卡顿/静音。
+    let wasPlayingBeforeHide = false;
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        wasPlayingBeforeHide = isMusicPlaying();
+        pauseRenderLoop();                 // 后台停止渲染，省电省 CPU
+      } else {
+        resumeRenderLoop();                // 回到前台恢复渲染
+        if (wasPlayingBeforeHide) {
+          wasPlayingBeforeHide = false;
+          // 恢复被系统挂起的 AudioContext（合成音效/BGM 用）
+          AudioEngine.resume();
+          // 用短延时等待浏览器解除音频限制后再恢复播放
+          setTimeout(() => {
+            if (state.musicOn && !isMusicPlaying()) startMusicIfWanted();
+          }, 120);
+        }
+      }
+    });
+    // iOS 从后台返回有时只触发 pageshow，不触发 visibilitychange
+    window.addEventListener('pageshow', (e) => {
+      if (e.persisted) resumeRenderLoop();
+      if (e.persisted && state.musicOn && !isMusicPlaying()) {
+        AudioEngine.resume();
+        setTimeout(() => {
+          if (state.musicOn && !isMusicPlaying()) startMusicIfWanted();
+        }, 120);
+      }
+    });
   }
 
   /* ============================================================
@@ -1932,8 +2009,14 @@
       lfo.stop(t + 0.42);
     }
 
+    // 恢复被手机系统挂起的音频上下文（切后台/锁屏后）
+    function resume() {
+      if (ac && ac.state === 'suspended') ac.resume().catch(() => {});
+    }
+
     return {
       init,
+      resume,
       startMusic,
       stopMusic,
       sfx,

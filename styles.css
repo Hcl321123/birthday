@@ -129,12 +129,10 @@ body::after{
   padding:0;
   border-radius:50%;
   border:1px solid rgba(255,230,190,.26);
-  background:rgba(29,21,36,.66);
+  background:rgba(29,21,36,.86);
   box-shadow:inset 0 0 0 1px rgba(0,0,0,.25), 0 4px 14px rgba(0,0,0,.28);
   color:#ffe9c9;
   cursor:pointer;
-  backdrop-filter:blur(3px);
-  -webkit-backdrop-filter:blur(3px);
   transition:background .18s ease, box-shadow .18s ease, transform .12s ease;
 }
 .round-btn:hover{
@@ -178,10 +176,8 @@ body::after{
   width:min(52%, calc(var(--s, 3) * 170px));
   padding:calc(var(--s, 3) * 2px) calc(var(--s, 3) * 6px) calc(var(--s, 3) * 2.5px);
   border-radius:calc(var(--s, 3) * 3px);
-  background:linear-gradient(180deg, rgba(28,20,34,.74) 0%, rgba(28,20,34,.58) 100%);
+  background:linear-gradient(180deg, rgba(28,20,34,.88) 0%, rgba(28,20,34,.78) 100%);
   box-shadow:inset 0 0 0 1px rgba(255,226,186,.10), 0 4px 16px rgba(0,0,0,.35);
-  backdrop-filter:blur(3px);
-  -webkit-backdrop-filter:blur(3px);
   pointer-events:none;             /* 点击穿透到画布与热区 */
   text-align:center;
   z-index:4;
@@ -255,13 +251,11 @@ body::after{
   padding:calc(var(--s, 3) * 2.2px) calc(var(--s, 3) * 6px);
   border-radius:999px;
   border:1px solid rgba(255,230,190,.14);
-  background:rgba(24,18,30,.58);
+  background:rgba(24,18,30,.82);
   color:#f6e2c6;
   font-size:clamp(11px, calc(var(--s, 3) * 3.8px), 15px);
   letter-spacing:.04em;
   white-space:nowrap;
-  backdrop-filter:blur(5px);
-  -webkit-backdrop-filter:blur(5px);
   transition:opacity .9s ease, transform .9s ease;
 }
 #hint.fade{opacity:0;transform:translateX(-50%) translateY(6px)}
@@ -440,9 +434,9 @@ body::after{
   display:grid;
   place-items:center;
   padding:clamp(8px, 2.4vw, 28px);
-  background:rgba(16,11,22,.74);
-  backdrop-filter:blur(7px) saturate(.9);
-  -webkit-backdrop-filter:blur(7px) saturate(.9);
+  background:rgba(16,11,22,.82);
+  backdrop-filter:blur(4px);
+  -webkit-backdrop-filter:blur(4px);
   animation:overlayIn .18s ease both;
 }
 .overlay.hidden{display:none}
@@ -672,7 +666,7 @@ body::after{
 }
 .letter-paper p{
   margin:0 0 14px;
-  font-size:clamp(13px,1.8vw,16px);
+  font-size:clamp(14px,1.8vw,16px);
   line-height:2;
   letter-spacing:.03em;
 }
@@ -763,7 +757,7 @@ body::after{
 /* ---------- 响应式 ---------- */
 @media (max-width: 720px){
   .gallery-grid{grid-template-columns:repeat(2, minmax(0,1fr))}
-  #hint{max-width:94%;white-space:nowrap;font-size:11px;padding:3px 8px}
+  #hint{max-width:94%;white-space:nowrap;font-size:12px;padding:3px 8px}
   .dialog{bottom:calc(var(--s, 3) * 10px)}
   .letter-stamp{width:42px;height:42px;font-size:16px}
   .lyrics{
@@ -775,8 +769,8 @@ body::after{
   }
   .lyrics-head{justify-content:flex-start}
   .lyrics-lines{height:calc(var(--s, 3) * 17px);min-height:22px}
-  .lyrics-line{justify-content:flex-start;font-size:clamp(10px, calc(var(--s, 3) * 5px), 14px);height:calc(var(--s, 3) * 17px);min-height:22px}
-  .lyrics-line.active{font-size:clamp(11px, calc(var(--s, 3) * 5.8px), 16px)}
+  .lyrics-line{justify-content:flex-start;font-size:clamp(11px, calc(var(--s, 3) * 5px), 14px);height:calc(var(--s, 3) * 17px);min-height:22px}
+  .lyrics-line.active{font-size:clamp(12px, calc(var(--s, 3) * 5.8px), 16px)}
 }
 @media (orientation: portrait) and (max-width: 720px){
   .overlay{
