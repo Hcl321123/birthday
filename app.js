@@ -11,12 +11,12 @@
   const ASSET_FILES = {
     room: 'assets/room_512.png',
     girlAtlas: 'assets/girl_atlas.png',
-    cat: 'assets/memory_cat.png',
-    cake: 'assets/memory_cake.png',
-    bunny: 'assets/memory_bunny.png',
-    desk: 'assets/memory_desk.png',
-    vinyl: 'assets/memory_vinyl.png',
-    window: 'assets/memory_window.png'
+    cat: 'assets/memory_cat.jpg',
+    cake: 'assets/memory_cake.jpg',
+    bunny: 'assets/memory_bunny.jpg',
+    desk: 'assets/memory_desk.jpg',
+    vinyl: 'assets/memory_vinyl.jpg',
+    window: 'assets/memory_window.jpg'
   };
   // 点开回忆卡显示完整原图（卡片本身用居中裁切的方图）
   const MEMORY_FULL = {
@@ -350,11 +350,14 @@
   }
 
   async function preload() {
-    // 首屏只等 canvas 真正需要的两张图：底图与角色图集。
-    // 其余回忆卡图片交给浏览器 <img> 按需加载（打开相册才请求），
-    // 避免慢网络下等齐 12 张大图才绘制首帧导致长时间空白。
-    await Promise.all(['room', 'girlAtlas'].map(async (key) => {
-      images[key] = await loadImage(ASSET_FILES[key]);
+    // 传齐所有图片再显示：canvas 必需的底图/角色图集 + 6 张回忆卡方图 + 6 张完整原图。
+    // 新图已压缩到很小（单张 54–186KB），全部加载完再绘制首帧。
+    const entries = Object.entries(ASSET_FILES);
+    Object.entries(MEMORY_FULL).forEach(([key, src]) => {
+      entries.push(['full_' + key, src]);
+    });
+    await Promise.all(entries.map(async ([key, src]) => {
+      images[key] = await loadImage(src);
     }));
   }
 
@@ -1527,8 +1530,8 @@
 
     const items = MEMORIES.map((m) => ({
       key: m.key,
-      url: ASSET_FILES[m.key],
-      fullUrl: MEMORY_FULL[m.key] || ASSET_FILES[m.key],
+      url: images[m.key].src,
+      fullUrl: images['full_' + m.key] ? images['full_' + m.key].src : images[m.key].src,
       title: m.title,
       note: m.note
     }));
@@ -1704,8 +1707,7 @@
       else if (h === 'info') { updateInfo(); showOverlay('info'); }
       else if (h === 'letter') showOverlay('letter');
       else if (h === 'lightbox') openLightbox({
-        url: ASSET_FILES.cake, fullUrl: MEMORY_FULL.cake,
-        title: MEMORIES[1].title, note: MEMORIES[1].note
+        url: images.cake.src, title: MEMORIES[1].title, note: MEMORIES[1].note
       });
       else if (h === 'ending') {
         state.phase = 'ending';
